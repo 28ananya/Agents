@@ -24,17 +24,18 @@ uvicorn job_agent.main:app --reload --app-dir src
 
 The default SQLite database is `./data/job-agent.sqlite3`. Set `JOB_AGENT_DATABASE_URL` to use another SQLAlchemy database URL. Keep credentials in environment variables; never commit them.
 
-The API documentation is available at `http://127.0.0.1:8000/docs`. The initial API supports:
+The local dashboard is available at `http://127.0.0.1:8000/` and API documentation at
+`http://127.0.0.1:8000/docs`. The dashboard supports:
 
-- Creating profile facts as unverified, then explicitly confirming them.
-- Adding normalized jobs and getting a match result with missing requirements and resume evidence.
-- Creating applications, updating drafts, approving the exact current payload, and recording status/follow-up events.
+- Creating profile facts as unverified, then explicitly confirming them after checking their evidence.
+- Adding jobs manually and seeing match results with missing requirements and profile evidence.
+- Creating applications, editing drafts, approving the exact current payload, and recording status/follow-up events.
 
 There is deliberately no application-submission endpoint. Recording an application as submitted is a separate manual status update, only allowed after approval of the unchanged draft.
 
 ## Current scope and limitations
 
-This is the first implementation increment, not yet the complete agent. Job postings are entered through the API; no LinkedIn, Wellfound, YC, or company-site connectors are active. Resume file parsing and concrete AI providers are also pending. The app has no authentication and must only be run on a trusted local machine; do not expose it on a public or shared network.
+This is an early increment, not yet the complete agent. Job postings are entered manually; no LinkedIn, Wellfound, YC, or company-site connectors are active. Resume file parsing and concrete AI providers are also pending. The app has no authentication and must only be run on a trusted local machine; do not expose it on a public or shared network.
 
 Run checks:
 
@@ -46,4 +47,4 @@ mypy src
 
 ## Initial implementation
 
-This increment establishes the application shell, migration-backed persistence, source/provider interfaces, evidence-aware profile facts, deterministic matching, application tracking, and an approval gate. External job connectors, AI providers, and resume parsing are intentionally not enabled yet.
+The current increment provides the local dashboard over the migration-backed API, evidence-aware profile facts, deterministic matching, application tracking, and an approval gate. External job connectors, AI providers, and resume parsing are intentionally not enabled yet.

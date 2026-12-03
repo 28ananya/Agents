@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>Job Application Workspace</title>
+    <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Job Application Workspace home">
+        <span class="brand-mark" aria-hidden="true">J</span>
+        <span>Job Application Workspace</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a href="#profile">Profile</a>
+        <a href="#jobs">Jobs</a>
+        <a href="#applications">Applications</a>
+        <a href="/docs">API docs</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro">
+        <p class="eyebrow">YOUR LOCAL JOB SEARCH</p>
+        <h1>A thoughtful workspace for your next move.</h1>
+        <p>Keep your experience grounded in evidence, compare opportunities, and stay in control of every application.</p>
+      </section>
+
+      <aside class="notice" role="note">
+        <strong>Your approval matters.</strong>
+        Facts start unverified. Review your evidence before confirming it. Drafts are never submitted by this app.
+      </aside>
+
+      <div id="status-message" class="status-message" role="status" aria-live="polite" hidden></div>
+
+      <section id="profile" class="workspace-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">01 / YOUR STORY</p>
+            <h2>Profile facts</h2>
+          </div>
+          <p>Only confirmed skills count toward match scores.</p>
+        </div>
+        <div class="section-grid">
+          <form id="fact-form" class="panel form-panel">
+            <h3>Add a fact</h3>
+            <label>
+              Type
+              <select name="category" required>
+                <option value="skill">Skill</option>
+                <option value="experience">Experience</option>
+                <option value="education">Education</option>
+                <option value="project">Project</option>
+                <option value="achievement">Achievement</option>
+                <option value="preference">Preference</option>
+              </select>
+            </label>
+            <label>
+              Fact
+              <input name="value" maxlength="2000" required placeholder="e.g. Python">
+            </label>
+            <label>
+              Source
+              <input name="source" maxlength="2000" required placeholder="e.g. Resume, project notes">
+            </label>
+            <label>
+              Evidence from that source
+              <textarea name="evidence" rows="3" maxlength="5000" required placeholder="Paste the relevant wording or describe where to verify it"></textarea>
+            </label>
+            <button type="submit">Add unverified fact</button>
+          </form>
+
+          <div class="panel">
+            <div class="panel-heading">
+              <h3>Your evidence</h3>
+              <button id="refresh-facts" class="button-secondary" type="button">Refresh</button>
+            </div>
+            <div id="facts-list" class="item-list" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="jobs" class="workspace-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">02 / OPPORTUNITIES</p>
+            <h2>Jobs</h2>
+          </div>
+          <p>Add a role to compare its requirements with confirmed profile facts.</p>
+        </div>
+        <div class="section-grid">
+          <form id="job-form" class="panel form-panel">
+            <h3>Add a job</h3>
+            <label>
+              Job title
+              <input name="title" maxlength="500" required>
+            </label>
+            <label>
+              Company
+              <input name="company" maxlength="500" required>
+            </label>
+            <label>
+              Job posting URL
+              <input name="url" type="url" required placeholder="https://">
+            </label>
+            <div class="field-row">
+              <label>
+                Location
+                <input name="location" maxlength="500" required placeholder="City, country or Remote">
+              </label>
+              <label>
+                Country code
+                <input name="country" maxlength="2" placeholder="US">
+              </label>
+            </div>
+            <label>
+              Required skills (comma separated)
+              <input name="required_skills" placeholder="Python, SQL, AWS">
+            </label>
+            <label>
+              Job description
+              <textarea name="description" rows="5" maxlength="20000" required></textarea>
+            </label>
+            <label class="checkbox-label">
+              <input name="remote" type="checkbox">
+              Remote role
+            </label>
+            <button type="submit">Save job</button>
+          </form>
+
+          <div class="panel">
+            <div class="panel-heading">
+              <h3>Saved opportunities</h3>
+              <button id="refresh-jobs" class="button-secondary" type="button">Refresh</button>
+            </div>
+            <div id="jobs-list" class="item-list" aria-live="polite"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="applications" class="workspace-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">03 / YOUR PIPELINE</p>
+            <h2>Applications</h2>
+          </div>
+          <p>Review the exact draft before approving it. Submission remains in your hands.</p>
+        </div>
+        <div class="panel">
+          <div class="panel-heading">
+            <h3>Application tracker</h3>
+            <button id="refresh-applications" class="button-secondary" type="button">Refresh</button>
+          </div>
+          <div id="applications-list" class="application-list" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Local workspace · Your application is never submitted automatically.</p>
+    </footer>
+  </body>
+</html>

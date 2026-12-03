@@ -1,11 +1,18 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
 from job_agent.api.routes import router
 from job_agent.config import get_settings
 from job_agent.db.session import create_database_engine, session_factory
+
+_PACKAGE_DIR = Path(__file__).parent
+_templates = Jinja2Templates(directory=str(_PACKAGE_DIR / "templates"))
 
 
 def create_app(*, database_url: str | None = None) -> FastAPI:
@@ -24,7 +31,12 @@ def create_app(*, database_url: str | None = None) -> FastAPI:
     )
     app.state.database_engine = engine
     app.state.session_factory = session_factory(engine)
+    app.mount("/static", StaticFiles(directory=str(_PACKAGE_DIR / "static")), name="static")
     app.include_router(router)
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    def dashboard(request: Request) -> HTMLResponse:
+        return _templates.TemplateResponse(request, "dashboard.html")
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:

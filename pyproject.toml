@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.13,<2",
     "fastapi>=0.115,<1",
+    "jinja2>=3.1,<4",
     "pydantic-settings>=2.6,<3",
     "python-dotenv>=1.0,<2",
     "sqlalchemy>=2.0,<3",
@@ -27,6 +28,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+job_agent = ["static/*.css", "static/*.js", "static/*.svg", "templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -25,6 +25,23 @@ def test_health_endpoint(client: TestClient) -> None:
     assert response.json() == {"status": "ok"}
 
 
+def test_local_dashboard_and_static_assets_are_served(client: TestClient) -> None:
+    dashboard = client.get("/")
+    stylesheet = client.get("/static/app.css")
+    script = client.get("/static/app.js")
+    favicon = client.get("/static/favicon.svg")
+
+    assert dashboard.status_code == 200
+    assert "Job Application Workspace" in dashboard.text
+    assert 'id="fact-form"' in dashboard.text
+    assert 'id="applications-list"' in dashboard.text
+    assert stylesheet.status_code == 200
+    assert "workspace-section" in stylesheet.text
+    assert script.status_code == 200
+    assert 'const api = "/api/v1";' in script.text
+    assert favicon.status_code == 200
+
+
 def test_profile_confirmation_and_match_are_evidence_backed(client: TestClient) -> None:
     fact_response = client.post(
         "/api/v1/profile/facts",
