@@ -194,6 +194,10 @@ h1 {
   grid-template-columns: minmax(270px, 0.78fr) minmax(340px, 1.22fr);
 }
 
+.resume-grid {
+  margin-top: 1rem;
+}
+
 .panel {
   background: var(--surface);
   border: 1px solid var(--line);

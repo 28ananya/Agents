@@ -1,8 +1,9 @@
 from collections.abc import Generator
-from typing import Annotated
+from hashlib import sha256
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -13,23 +14,38 @@ from job_agent.api.schemas import (
     ApplicationEventResponse,
     ApplicationResponse,
     ApprovalRequest,
+    CandidateReviewRequest,
     ConfirmationRequest,
     DraftUpdate,
     JobPostingCreate,
     JobPostingResponse,
     ProfileFactCreate,
     ProfileFactResponse,
+    ResumeCandidateResponse,
+    ResumeCandidateUpdate,
+    ResumeDocumentResponse,
+    ResumeImportResponse,
     StatusUpdate,
 )
 from job_agent.db.models import (
     ApplicationEventRecord,
     ApplicationRecord,
     JobPostingRecord,
+    ProfileFactCandidateRecord,
     ProfileFactRecord,
+    ResumeDocumentRecord,
 )
 from job_agent.domain.approval import ApplicationDraft, ApprovalError, payload_digest
 from job_agent.domain.matching import score_job
 from job_agent.domain.models import ApplicationStatus, JobPosting, ProfileFact
+from job_agent.domain.resume import extract_candidates
+from job_agent.domain.resume_files import (
+    MAX_RESUME_BYTES,
+    ResumeFileError,
+    UnsupportedResumeFileError,
+    extract_resume_text,
+    sanitize_filename,
+)
 
 router = APIRouter(prefix="/api/v1")
 
@@ -69,6 +85,196 @@ def get_session(request: Request) -> Generator[Session, None, None]:
 
 
 DatabaseSession = Annotated[Session, Depends(get_session)]
+
+
+@router.post(
+    "/resumes",
+    response_model=ResumeImportResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_resume(
+    session: DatabaseSession,
+    file: Annotated[UploadFile, File(description="PDF or DOCX resume, up to 5 MB")],
+) -> ResumeImportResponse:
+    filename = sanitize_filename(file.filename)
+    content = await file.read(MAX_RESUME_BYTES + 1)
+    if len(content) > MAX_RESUME_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Resume files must be 5 MB or smaller.",
+        )
+    try:
+        resume_text = extract_resume_text(filename, content)
+    except UnsupportedResumeFileError as error:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=str(error),
+        ) from error
+    except ResumeFileError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        ) from error
+
+    extracted = extract_candidates(resume_text)
+    document = ResumeDocumentRecord(
+        filename=filename,
+        content_sha256=sha256(content).hexdigest(),
+        extracted_characters=len(resume_text),
+    )
+    session.add(document)
+    session.flush()
+    candidate_records = [
+        ProfileFactCandidateRecord(
+            resume_id=document.id,
+            category=candidate.category.value,
+            value=candidate.value,
+            evidence=candidate.evidence,
+            status="pending",
+        )
+        for candidate in extracted
+    ]
+    session.add_all(candidate_records)
+    session.commit()
+    session.refresh(document)
+    for candidate in candidate_records:
+        session.refresh(candidate)
+    return ResumeImportResponse(
+        id=UUID(document.id),
+        filename=document.filename,
+        extracted_characters=document.extracted_characters,
+        created_at=document.created_at,
+        candidate_count=len(candidate_records),
+        candidates=[
+            _candidate_response(candidate, resume_filename=document.filename)
+            for candidate in candidate_records
+        ],
+    )
+
+
+@router.get("/resumes", response_model=list[ResumeDocumentResponse])
+def list_resumes(session: DatabaseSession) -> list[ResumeDocumentRecord]:
+    return list(
+        session.scalars(
+            select(ResumeDocumentRecord).order_by(ResumeDocumentRecord.created_at.desc())
+        )
+    )
+
+
+@router.get(
+    "/resume-candidates",
+    response_model=list[ResumeCandidateResponse],
+)
+def list_resume_candidates(
+    session: DatabaseSession,
+    candidate_status: Annotated[
+        Literal["pending", "confirmed", "rejected"] | None,
+        Query(alias="status"),
+    ] = None,
+) -> list[ResumeCandidateResponse]:
+    query = (
+        select(ProfileFactCandidateRecord, ResumeDocumentRecord.filename)
+        .join(ResumeDocumentRecord, ProfileFactCandidateRecord.resume_id == ResumeDocumentRecord.id)
+        .order_by(ProfileFactCandidateRecord.created_at)
+    )
+    if candidate_status is not None:
+        query = query.where(ProfileFactCandidateRecord.status == candidate_status)
+    return [
+        _candidate_response(candidate, resume_filename=filename)
+        for candidate, filename in session.execute(query)
+    ]
+
+
+@router.patch(
+    "/resume-candidates/{candidate_id}",
+    response_model=ResumeCandidateResponse,
+)
+def update_resume_candidate(
+    candidate_id: UUID,
+    body: ResumeCandidateUpdate,
+    session: DatabaseSession,
+) -> ResumeCandidateResponse:
+    candidate = _get_pending_candidate(session, candidate_id)
+    candidate.category = body.category.value
+    candidate.value = body.value
+    candidate.evidence = body.evidence
+    candidate.user_edited = True
+    session.commit()
+    session.refresh(candidate)
+    document = session.get(ResumeDocumentRecord, candidate.resume_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The source resume is no longer available.",
+        )
+    return _candidate_response(candidate, resume_filename=document.filename)
+
+
+@router.post(
+    "/resume-candidates/{candidate_id}/confirm",
+    response_model=ProfileFactResponse,
+)
+def confirm_resume_candidate(
+    candidate_id: UUID,
+    body: CandidateReviewRequest,
+    session: DatabaseSession,
+) -> ProfileFactRecord:
+    candidate = _get_pending_candidate(session, candidate_id)
+    if not body.explicit_confirmation:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit confirmation is required to add this fact to your profile.",
+        )
+    document = session.get(ResumeDocumentRecord, candidate.resume_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The source resume is no longer available.",
+        )
+    source = f"Resume: {document.filename}"
+    if candidate.user_edited:
+        source += " (user-reviewed)"
+    fact = ProfileFactRecord(
+        category=candidate.category,
+        value=candidate.value,
+        source=source,
+        evidence=candidate.evidence,
+        verified=True,
+    )
+    session.add(fact)
+    session.flush()
+    candidate.profile_fact_id = fact.id
+    candidate.status = "confirmed"
+    session.commit()
+    session.refresh(fact)
+    return fact
+
+
+@router.post(
+    "/resume-candidates/{candidate_id}/reject",
+    response_model=ResumeCandidateResponse,
+)
+def reject_resume_candidate(
+    candidate_id: UUID,
+    body: CandidateReviewRequest,
+    session: DatabaseSession,
+) -> ResumeCandidateResponse:
+    candidate = _get_pending_candidate(session, candidate_id)
+    if not body.explicit_confirmation:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Explicit confirmation is required to discard this candidate.",
+        )
+    candidate.status = "rejected"
+    session.commit()
+    session.refresh(candidate)
+    document = session.get(ResumeDocumentRecord, candidate.resume_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The source resume is no longer available.",
+        )
+    return _candidate_response(candidate, resume_filename=document.filename)
 
 
 @router.post(
@@ -361,6 +567,37 @@ def _get_application(session: Session, application_id: UUID) -> ApplicationRecor
     if record is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
     return record
+
+
+def _get_pending_candidate(session: Session, candidate_id: UUID) -> ProfileFactCandidateRecord:
+    candidate = session.get(ProfileFactCandidateRecord, str(candidate_id))
+    if candidate is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Resume candidate not found."
+        )
+    if candidate.status != "pending":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only pending resume candidates can be edited or reviewed.",
+        )
+    return candidate
+
+
+def _candidate_response(
+    candidate: ProfileFactCandidateRecord,
+    *,
+    resume_filename: str,
+) -> ResumeCandidateResponse:
+    return ResumeCandidateResponse(
+        id=UUID(candidate.id),
+        resume_id=UUID(candidate.resume_id),
+        resume_filename=resume_filename,
+        category=candidate.category,
+        value=candidate.value,
+        evidence=candidate.evidence,
+        status=candidate.status,
+        user_edited=candidate.user_edited,
+    )
 
 
 def _add_event(session: Session, application_id: str, event_type: str, notes: str) -> None:

@@ -29,6 +29,43 @@ class ConfirmationRequest(BaseModel):
     confirmed: bool
 
 
+class ResumeCandidateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    resume_id: UUID
+    resume_filename: str
+    category: FactCategory
+    value: str
+    evidence: str
+    status: Literal["pending", "confirmed", "rejected"]
+    user_edited: bool
+
+
+class ResumeDocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    filename: str
+    extracted_characters: int
+    created_at: datetime
+
+
+class ResumeImportResponse(ResumeDocumentResponse):
+    candidate_count: int
+    candidates: list[ResumeCandidateResponse]
+
+
+class ResumeCandidateUpdate(BaseModel):
+    category: FactCategory
+    value: str = Field(min_length=1, max_length=2000)
+    evidence: str = Field(min_length=1, max_length=5000)
+
+
+class CandidateReviewRequest(BaseModel):
+    explicit_confirmation: bool
+
+
 class JobPostingCreate(BaseModel):
     source: str = Field(min_length=1)
     external_id: str | None = None

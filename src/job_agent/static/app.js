@@ -17,12 +17,13 @@ function showMessage(message, kind = "success") {
 }
 
 async function request(path, options = {}) {
+  const headers = { ...options.headers };
+  if (options.body && !(options.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
   const response = await fetch(`${api}${path}`, {
     ...options,
-    headers: {
-      ...(options.body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
+    headers,
   });
   const contentType = response.headers.get("content-type") || "";
   const result = contentType.includes("application/json")
@@ -79,6 +80,109 @@ async function loadFacts() {
       actions.append(confirm);
       card.append(actions);
     }
+    container.append(card);
+  }
+}
+
+async function loadResumeCandidates() {
+  const container = document.querySelector("#resume-candidates");
+  const candidates = await request("/resume-candidates?status=pending");
+  container.replaceChildren();
+  if (!candidates.length) {
+    return renderEmpty(container, "No resume suggestions waiting for review.");
+  }
+
+  for (const candidate of candidates) {
+    const card = node("article", undefined, "item-card");
+    const title = node("h4", `From ${candidate.resume_filename}`);
+    const categoryLabel = node("label", "Category");
+    const category = document.createElement("select");
+    for (const [value, label] of [
+      ["skill", "Skill"],
+      ["experience", "Experience"],
+      ["education", "Education"],
+      ["project", "Project"],
+      ["achievement", "Achievement"],
+      ["preference", "Preference"],
+    ]) {
+      category.append(new Option(label, value, false, value === candidate.category));
+    }
+    categoryLabel.append(category);
+    const valueLabel = node("label", "Fact to add");
+    const value = document.createElement("input");
+    value.maxLength = 2000;
+    value.value = candidate.value;
+    value.required = true;
+    valueLabel.append(value);
+    const evidenceLabel = node("label", "Supporting resume text");
+    const evidence = document.createElement("textarea");
+    evidence.rows = 3;
+    evidence.maxLength = 5000;
+    evidence.value = candidate.evidence;
+    evidence.required = true;
+    evidenceLabel.append(evidence);
+
+    const actions = node("div", undefined, "card-actions");
+    const save = node("button", "Save edits", "button-secondary");
+    save.type = "button";
+    save.addEventListener("click", async () => {
+      await withAction(save, async () => {
+        await request(`/resume-candidates/${encodeURIComponent(candidate.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            category: category.value,
+            value: value.value,
+            evidence: evidence.value,
+          }),
+        });
+        await loadResumeCandidates();
+        showMessage("Suggestion updated. Review it before confirming.");
+      });
+    });
+    const confirm = node("button", "Confirm fact");
+    confirm.type = "button";
+    confirm.addEventListener("click", async () => {
+      if (!value.value.trim() || !evidence.value.trim()) {
+        showMessage("A fact and its supporting evidence are both required.", "error");
+        return;
+      }
+      await withAction(confirm, async () => {
+        if (
+          value.value !== candidate.value ||
+          evidence.value !== candidate.evidence ||
+          category.value !== candidate.category
+        ) {
+          await request(`/resume-candidates/${encodeURIComponent(candidate.id)}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+              category: category.value,
+              value: value.value,
+              evidence: evidence.value,
+            }),
+          });
+        }
+        await request(`/resume-candidates/${encodeURIComponent(candidate.id)}/confirm`, {
+          method: "POST",
+          body: JSON.stringify({ explicit_confirmation: true }),
+        });
+        await Promise.all([loadResumeCandidates(), loadFacts()]);
+        showMessage("Fact confirmed and added to your verified profile.");
+      });
+    });
+    const reject = node("button", "Discard suggestion", "button-secondary");
+    reject.type = "button";
+    reject.addEventListener("click", async () => {
+      await withAction(reject, async () => {
+        await request(`/resume-candidates/${encodeURIComponent(candidate.id)}/reject`, {
+          method: "POST",
+          body: JSON.stringify({ explicit_confirmation: true }),
+        });
+        await loadResumeCandidates();
+        showMessage("Resume suggestion discarded.");
+      });
+    });
+    actions.append(save, confirm, reject);
+    card.append(title, categoryLabel, valueLabel, evidenceLabel, actions);
     container.append(card);
   }
 }
@@ -419,6 +523,24 @@ document.querySelector("#job-form").addEventListener("submit", async (event) => 
   });
 });
 
+document.querySelector("#resume-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  await withAction(button, async () => {
+    const result = await request("/resumes", {
+      method: "POST",
+      body: new FormData(form),
+    });
+    form.reset();
+    await loadResumeCandidates();
+    showMessage(
+      `${result.filename}: extracted ${result.candidate_count} reviewable fact(s). Nothing has been verified yet.`,
+    );
+    document.querySelector("#resume-candidates").scrollIntoView({ behavior: "smooth" });
+  });
+});
+
 document.querySelector("#refresh-facts").addEventListener("click", (event) => {
   withAction(event.currentTarget, loadFacts);
 });
@@ -431,10 +553,13 @@ document.querySelector("#refresh-applications").addEventListener("click", async 
     await loadApplications();
   });
 });
+document.querySelector("#refresh-resume-candidates").addEventListener("click", (event) => {
+  withAction(event.currentTarget, loadResumeCandidates);
+});
 
 async function initialize() {
   try {
-    await Promise.all([loadFacts(), loadJobs()]);
+    await Promise.all([loadFacts(), loadResumeCandidates(), loadJobs()]);
     await loadApplications();
   } catch (error) {
     showMessage(`Could not load your workspace: ${error.message}`, "error");
